@@ -71,11 +71,23 @@ interface CatDao {
     @Query("SELECT * FROM Cat") suspend fun all(): List<Cat>
 }
 
-@Database(entities = [Txn::class, Rule::class, Tombstone::class, Cat::class], version = 2, exportSchema = false)
+/** A monthly spending limit for one category. Kept on this phone. */
+@Entity
+data class Budget(@PrimaryKey val category: String, val limitPaisa: Long)
+
+@Dao
+interface BudgetDao {
+    @Upsert suspend fun upsert(b: Budget)
+    @Query("DELETE FROM Budget WHERE category = :category") suspend fun delete(category: String)
+    @Query("SELECT * FROM Budget ORDER BY category") fun flow(): Flow<List<Budget>>
+}
+
+@Database(entities = [Txn::class, Rule::class, Tombstone::class, Cat::class, Budget::class], version = 3, exportSchema = false)
 abstract class Db : RoomDatabase() {
     abstract fun txns(): TxnDao
     abstract fun rules(): RuleDao
     abstract fun cats(): CatDao
+    abstract fun budgets(): BudgetDao
 }
 
 /** v1 had a fixed enum (RENT, NECESSITY, ME, OTHER, TRANSFER); v2 stores category names. Keeps every row. */
@@ -86,6 +98,13 @@ val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
         db.execSQL("UPDATE Txn SET category = $rename") // the sync trigger re-uploads them with the new names
         db.execSQL("UPDATE Rule SET category = $rename")
         db.execSQL("CREATE TABLE IF NOT EXISTS Cat (name TEXT NOT NULL PRIMARY KEY, kind TEXT NOT NULL)")
+    }
+}
+
+/** v3 adds per-category budgets. Only a new table: every existing row is untouched. */
+val MIGRATION_2_3 = object : androidx.room.migration.Migration(2, 3) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS Budget (category TEXT NOT NULL PRIMARY KEY, limitPaisa INTEGER NOT NULL)")
     }
 }
 
@@ -102,7 +121,7 @@ object AppDb {
                         "BEGIN INSERT OR IGNORE INTO Tombstone(localId) VALUES (OLD.id); END")
                 }
             })
-            .addMigrations(MIGRATION_1_2)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
             .build().also { db = it }
     }
 }

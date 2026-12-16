@@ -17,8 +17,8 @@ android {
         applicationId = "np.spend"
         minSdk = 26
         targetSdk = 37
-        versionCode = 4
-        versionName = "0.2.0"
+        versionCode = 5
+        versionName = "0.3.0"
         buildConfigField("String", "SUPABASE_URL", quoted("supabase.url"))
         buildConfigField("String", "SUPABASE_KEY", quoted("supabase.key"))
     }

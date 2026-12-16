@@ -9,6 +9,15 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -52,55 +61,47 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private fun monthStart(offset: Int): Long = Calendar.getInstance().apply {
-    set(Calendar.DAY_OF_MONTH, 1); set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
-    set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0); add(Calendar.MONTH, offset)
-}.timeInMillis
 
-private val monthName = SimpleDateFormat("MMMM yyyy", Locale.getDefault())
-private val day = SimpleDateFormat("d MMM", Locale.getDefault())
-private val CardShape = RoundedCornerShape(14.dp)
+private val tabs = listOf("Home" to NavIcon.HOME, "Transactions" to NavIcon.LIST, "Analytics" to NavIcon.CHART,
+    "Budgets" to NavIcon.BUDGET, "Settings" to NavIcon.MORE)
 
 @Composable
 private fun App() {
-    val ctx = LocalContext.current
-    var tab by remember { mutableIntStateOf(0) }
-    Box(Modifier.fillMaxSize()) {
-        GlassBackground()
-        Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 16.dp)) {
-            when (tab) {
-                0 -> Month(offset = 0, title = "This Month")
-                1 -> History()
-                else -> SettingsTab()
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    BackHandler(tab != 0) { tab = 0 }
+    Column(Modifier.fillMaxSize().background(Grouped)) {
+        AnimatedContent(tab, Modifier.weight(1f).statusBarsPadding(), label = "tab", transitionSpec = {
+            // A short fade with a small slide toward the tab you picked.
+            val dir = if (targetState > initialState) 1 else -1
+            (fadeIn(tween(220)) + slideInHorizontally(tween(260)) { it / 12 * dir }) togetherWith fadeOut(tween(150))
+        }) { t ->
+            when (t) {
+                0 -> HomeScreen(onSeeAll = { tab = 1 })
+                1 -> TransactionsScreen()
+                2 -> AnalyticsScreen()
+                3 -> BudgetsScreen()
+                else -> Column(Modifier.padding(horizontal = Sp.l)) { SettingsTab() }
             }
         }
-        if (tab == 0) Text("+", Modifier.align(Alignment.BottomEnd).navigationBarsPadding()
-            .padding(end = 20.dp, bottom = 84.dp).size(56.dp).clip(CircleShape).background(Blue)
-            .clickable { ctx.startActivity(NoteActivity.newEntry(ctx)) }.wrapContentHeight(),
-            color = Color.White, fontSize = 30.sp, textAlign = TextAlign.Center)
-        TabBar(tab, Modifier.align(Alignment.BottomCenter)) { tab = it }
+        BottomBar(tab) { tab = it }
     }
 }
 
-/** Floating glass capsule, like iOS 26's tab bar. */
 @Composable
-private fun TabBar(tab: Int, modifier: Modifier, onTab: (Int) -> Unit) {
-    Row(modifier.navigationBarsPadding().padding(bottom = 10.dp).glass(30.dp, alpha = 0.92f).padding(5.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        listOf("Month", "History", "Settings").forEachIndexed { i, name ->
-            val on = tab == i
-            Text(name, Modifier.clip(RoundedCornerShape(25.dp))
-                .background(if (on) Blue.copy(alpha = 0.12f) else Color.Transparent)
-                .clickable { onTab(i) }.padding(horizontal = 22.dp, vertical = 11.dp),
-                color = if (on) Blue else Label, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
+private fun BottomBar(tab: Int, onTab: (Int) -> Unit) {
+    Column(Modifier.fillMaxWidth().background(Surface)) {
+        HorizontalDivider(thickness = 0.5.dp, color = Separator)
+        Row(Modifier.navigationBarsPadding().padding(top = 6.dp, bottom = 4.dp)) {
+            tabs.forEachIndexed { i, (name, icon) ->
+                val c by animateColorAsState(if (i == tab) Blue else Secondary, tween(200), label = "nav")
+                Column(Modifier.weight(1f).tap { onTab(i) }.padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    NavGlyph(icon, c)
+                    Spacer(Modifier.height(3.dp))
+                    Text(name, style = MaterialTheme.typography.labelSmall, color = c, maxLines = 1)
+                }
+            }
         }
     }
-}
-
-@Composable
-private fun LargeTitle(title: String, subtitle: String? = null) = Column(Modifier.padding(top = 20.dp, bottom = 12.dp, start = 4.dp)) {
-    subtitle?.let { Text(it.uppercase(), style = MaterialTheme.typography.labelMedium, color = Secondary) }
-    Text(title, style = MaterialTheme.typography.headlineLarge)
 }
 
 @Composable
@@ -108,179 +109,12 @@ private fun SectionHeader(text: String) =
     Text(text.uppercase(), Modifier.padding(start = 16.dp, top = 22.dp, bottom = 6.dp),
         style = MaterialTheme.typography.labelMedium, color = Secondary)
 
-@Composable
-private fun Month(offset: Int, title: String?, query: String = "") {
-    val ctx = LocalContext.current
-    val db = remember { AppDb.get(ctx) }
-    val from = monthStart(offset)
-    val rows by remember(from) { db.txns().betweenFlow(from, monthStart(offset + 1)) }.collectAsState(emptyList())
-    val cats by remember { db.cats().flow() }.collectAsState(emptyList())
-    val custom = cats.associate { it.name to it.kind }
-    val totals = spendTotals(rows)
-    val inbox = title != null
-
-    val needsNote = rows.filter { !it.reviewed && !it.unreadable }
-    val unreadable = rows.filter { it.unreadable }
-    val shown = rows.filter { !it.unreadable && (query.isBlank() ||
-        it.note.contains(query, true) || it.payee.contains(query, true) || it.category.contains(query, true)) }
-    var showRaw by remember { mutableStateOf(false) }
-
-    LazyColumn(contentPadding = PaddingValues(bottom = 160.dp)) {
-        if (title != null) item { LargeTitle(title, monthName.format(Date(from))) }
-        if (inbox) item { SetupCard() }
-        item { Summary(totals, custom, if (inbox) Goals.budget(ctx) else 0, Goals.targets(ctx), incomeTotal(rows), transferTotal(rows)) }
-        if (inbox && needsNote.isNotEmpty()) {
-            item { SectionHeader("Needs a note") }
-            group(needsNote) { t, shape, last -> TxnRow(t, shape, last) }
-        }
-        if (inbox && unreadable.isNotEmpty()) {
-            item { SectionHeader("Couldn't read") }
-            item {
-                Row(Modifier.fillMaxWidth().clip(CardShape).background(Color.White)
-                    .clickable { showRaw = !showRaw }.padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("${unreadable.size} message${if (unreadable.size == 1) "" else "s"}", style = MaterialTheme.typography.bodyLarge)
-                    Text(if (showRaw) "Hide" else "Show", style = MaterialTheme.typography.bodyLarge, color = Blue)
-                }
-            }
-            if (showRaw) group(unreadable) { t, shape, last ->
-                Column(Modifier.fillMaxWidth().padding(top = if (t == unreadable.first()) 8.dp else 0.dp)
-                    .clip(shape).background(Color.White)) {
-                    Text(t.raw, Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall, color = Secondary)
-                    if (!last) HorizontalDivider(Modifier.padding(start = 16.dp), 0.5.dp, Separator)
-                }
-            }
-        }
-        item { SectionHeader("Payments") }
-        if (shown.isEmpty()) item {
-            Text(if (query.isBlank()) "No payments yet. They'll show up as you pay, or tap + to add one." else "No matches.",
-                Modifier.fillMaxWidth().clip(CardShape).background(Color.White).padding(16.dp),
-                style = MaterialTheme.typography.bodyMedium, color = Secondary)
-        }
-        group(shown) { t, shape, last -> TxnRow(t, shape, last) }
-    }
-}
-
-/** Emits [list] as one rounded white card, row by row. */
-private fun <T> LazyListScope.group(list: List<T>, row: @Composable (T, Shape, Boolean) -> Unit) =
-    itemsIndexed(list) { i, t -> row(t, groupShape(i, list.size), i == list.lastIndex) }
-
-/** Glass card: total (vs budget), a stacked bar by category, each category's share, and Needs/Wants/Other vs goal. */
-@Composable
-private fun Summary(totals: Map<String, Long>, custom: Map<String, Kind>, budget: Long, targets: Map<Kind, Int>, income: Long, moved: Long) {
-    val all = totals.values.sum()
-    val sorted = totals.entries.filter { it.value > 0 }.sortedByDescending { it.value }
-    val kinds = kindTotals(totals, custom)
-    val over = overTarget(kinds, targets)
-    Column(Modifier.fillMaxWidth().glass().padding(20.dp)) {
-        Text("Spent", style = MaterialTheme.typography.bodySmall, color = Secondary)
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(formatRs(all), style = MaterialTheme.typography.displayMedium)
-            if (budget > 0) Text("  of ${formatRs(budget)}", Modifier.padding(bottom = 8.dp),
-                style = MaterialTheme.typography.bodyMedium, color = if (all > budget) Red else Secondary)
-        }
-        if (budget > 0) Text(if (all > budget) "${formatRs(all - budget)} over budget" else "${formatRs(budget - all)} left this month",
-            style = MaterialTheme.typography.bodySmall, color = if (all > budget) Red else Secondary)
-        if (income > 0 || moved > 0) {
-            Spacer(Modifier.height(14.dp))
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Fill).padding(12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween) {
-                Flow("Money in", "+" + formatRs(income), Green)
-                Flow("Spent", formatRs(all), Label)
-                Flow(if (income >= all) "Saved" else "Overspent", formatRs(kotlin.math.abs(income - all)), if (income >= all) Green else Red)
-            }
-            if (moved > 0) Text("⇄ ${formatRs(moved)} moved between your own accounts (not counted)",
-                Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = Secondary)
-        }
-        Spacer(Modifier.height(16.dp))
-        Row(Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(6.dp)).background(Fill),
-            horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            sorted.forEach { (cat, amt) -> Box(Modifier.weight(amt.toFloat()).fillMaxHeight().background(colorFor(cat))) }
-        }
-        Spacer(Modifier.height(10.dp))
-        if (sorted.isEmpty()) Text("Your categories will appear here.", style = MaterialTheme.typography.bodySmall, color = Secondary)
-        sorted.forEach { (cat, amt) ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(10.dp).clip(CircleShape).background(colorFor(cat)))
-                Spacer(Modifier.width(10.dp))
-                Text(cat, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                Text("${amt * 100 / all}%", Modifier.padding(end = 12.dp), style = MaterialTheme.typography.bodySmall, color = Secondary)
-                Text(formatRs(amt), style = MaterialTheme.typography.titleSmall)
-            }
-        }
-        if (all > 0) {
-            HorizontalDivider(Modifier.padding(vertical = 10.dp), 0.5.dp, Separator)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Kind.entries.forEach { k ->
-                    Column {
-                        Text(kindName(k), style = MaterialTheme.typography.bodySmall, color = Secondary)
-                        Text("${(kinds[k] ?: 0) * 100 / all}% / ${targets[k]}%", style = MaterialTheme.typography.titleSmall,
-                            color = if (k in over) Red else Label)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun Flow(label: String, value: String, color: Color) = Column {
-    Text(label, style = MaterialTheme.typography.bodySmall, color = Secondary)
-    Text(value, style = MaterialTheme.typography.titleSmall, color = color)
-}
-
-@Composable
-private fun TxnRow(t: Txn, shape: Shape, last: Boolean) {
-    val ctx = LocalContext.current
-    val tint = colorFor(t.category)
-    Column(Modifier.fillMaxWidth().clip(shape).background(Color.White)
-        .clickable { ctx.startActivity(NoteActivity.intent(ctx, t.id)) }) {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(36.dp).clip(CircleShape).background(tint.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-                Text(if (t.category == TRANSFER) "⇄" else t.category.take(1).uppercase(), style = MaterialTheme.typography.labelLarge, color = tint)
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(t.payee.ifBlank { t.note.ifBlank { sourceName(t.source) } }, style = MaterialTheme.typography.bodyLarge,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(listOf(day.format(Date(t.timeMs)), t.category, t.note.takeIf { t.payee.isNotBlank() } ?: "")
-                    .filter { it.isNotBlank() }.joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall, color = Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Text((if (t.isCredit) "+" else "") + formatRs(t.amountPaisa), style = MaterialTheme.typography.titleMedium,
-                color = when { t.category == TRANSFER -> Secondary; t.isCredit -> Green; else -> Label })
-        }
-        if (!last) HorizontalDivider(Modifier.padding(start = 64.dp), 0.5.dp, Separator)
-    }
-}
-
-private fun sourceName(s: String) = when (s) {
-    "esewa" -> "eSewa"; "khalti" -> "Khalti"; "globalime" -> "Global IME"; "garima" -> "Garima Bank"; "manual" -> "Cash"; else -> s
-}
-
-@Composable
-private fun History() {
-    var offset by remember { mutableIntStateOf(-1) }
-    var query by remember { mutableStateOf("") }
-    Column {
-        LargeTitle("History")
-        Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton({ offset-- }) { Text("‹ Previous", color = Blue) }
-            Text(monthName.format(Date(monthStart(offset))), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
-                textAlign = TextAlign.Center)
-            TextButton({ offset++ }, enabled = offset < 0) { Text("Next ›", color = if (offset < 0) Blue else Secondary) }
-        }
-        Field(query, { query = it }, "Search notes, payees, categories")
-        Spacer(Modifier.height(8.dp))
-        Month(offset, title = null, query = query)
-    }
-}
-
 /** Shown until the permissions automatic tracking needs are on. */
 @Composable
-private fun SetupCard() {
+fun SetupCard() {
     val (granted, listenerOn, askPerms, openListener) = permissionState()
     if (granted && listenerOn) return
-    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(CardShape).background(Color.White).padding(18.dp),
+    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(CardShape).background(Surface).padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Turn on automatic tracking", style = MaterialTheme.typography.titleMedium)
         Text("Kharcha reads your bank and wallet alerts on this phone to log payments for you.",
@@ -318,8 +152,8 @@ private fun PrimaryButton(text: String, onClick: () -> Unit, enabled: Boolean = 
     Button(onClick, Modifier.fillMaxWidth(), enabled = enabled, shape = RoundedCornerShape(12.dp)) { Text(text) }
 
 @Composable
-private fun SettingsTab() = Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 120.dp)) {
-    LargeTitle("Settings")
+private fun SettingsTab() = Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 40.dp)) {
+    ScreenTitle("Settings")
     SectionHeader("Budget & goals")
     Card { GoalsScreen() }
     SectionHeader("Categories")
@@ -336,7 +170,7 @@ private fun SettingsTab() = Column(Modifier.verticalScroll(rememberScrollState()
 
 @Composable
 private fun Card(content: @Composable ColumnScope.() -> Unit) =
-    Column(Modifier.fillMaxWidth().clip(CardShape).background(Color.White).padding(16.dp),
+    Column(Modifier.fillMaxWidth().clip(CardShape).background(Surface).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
 
 @Composable
@@ -409,7 +243,7 @@ private fun CategoriesScreen() {
 private fun KindPicker(kind: Kind, onPick: (Kind) -> Unit) =
     Row(Modifier.clip(RoundedCornerShape(9.dp)).background(Fill).padding(2.dp)) {
         Kind.entries.forEach { k ->
-            Text(kindName(k), Modifier.clip(RoundedCornerShape(7.dp)).background(if (k == kind) Color.White else Color.Transparent)
+            Text(kindName(k), Modifier.clip(RoundedCornerShape(7.dp)).background(if (k == kind) Surface else Color.Transparent)
                 .clickable { onPick(k) }.padding(horizontal = 10.dp, vertical = 5.dp),
                 style = MaterialTheme.typography.labelMedium, color = Label)
         }

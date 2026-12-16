@@ -104,11 +104,11 @@ private fun NoteForm(t: Txn, custom: List<String>, isNew: Boolean, onCancel: () 
         dir == Dir.IN -> OTHER_INCOME; else -> OTHER }
     val ok = chosen.isNotBlank() && paisa != null && paisa > 0
 
-    Column(Modifier.background(Color.White).padding(24.dp).widthIn(min = 300.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(Modifier.background(Surface).padding(24.dp).widthIn(min = 300.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text(if (isNew) "New Entry" else "Edit", style = MaterialTheme.typography.headlineSmall)
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Fill).padding(3.dp)) {
             Dir.entries.forEach { d ->
-                Text(d.label, Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(if (d == dir) Color.White else Color.Transparent)
+                Text(d.label, Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(if (d == dir) Surface else Color.Transparent)
                     .clickable { dir = d; adding = false }.padding(vertical = 8.dp),
                     style = MaterialTheme.typography.labelMedium, color = Label, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }

@@ -10,11 +10,55 @@ An Android app for Nepal that logs your spending automatically from the SMS and 
 
 - No bank logins. Your data stays on your phone unless you turn on cloud backup (your own Supabase project) or the AI backup reader. Both are off by default.
 - Learns from your corrections.
+- Light and dark mode.
 - Free and open source (GPL-3.0).
+
+## Screenshots
+
+<p>
+  <img src="docs/screenshots/home.png" width="32%" alt="Home">
+  <img src="docs/screenshots/home-scrolled.png" width="32%" alt="Home: top categories and recent payments">
+  <img src="docs/screenshots/home-dark.png" width="32%" alt="Home in dark mode">
+</p>
+
+<sub>Screenshots use made-up test payments on an emulator.</sub>
+
+## Features
+
+**Automatic tracking**
+- Reads bank SMS (Global IME, Garima Bikas Bank) and app notifications (eSewa, Khalti, Global Smart Plus).
+- Asks what each payment was for right when you pay, since bank statements don't show your remarks.
+- Same payment seen twice (SMS and app notification) is counted once.
+- Money moved between your own accounts is marked as a self transfer and isn't counted as spending.
+
+**Home**
+- This month at a glance: saved (money in minus spent), or what's left of your budget.
+- Income, expenses, savings rate and daily average.
+- Daily spending chart, top categories, a short insight, recent payments.
+- Change vs. the same point last month, so the 5th isn't compared with a full month.
+
+**Transactions**
+- Search by payee, note or category.
+- All / Income / Expense filter, category chips, month by month.
+- Grouped by Today, Yesterday and date. Tap any payment to edit it, change its direction or delete it.
+
+**Analytics**
+- 1 month, 3 months, 6 months or 1 year.
+- Spending trend line, category donut, Needs / Wants / Other vs. your goal, and 6-month spent vs. income bars.
+- Tap any bar or point to see the exact amount.
+
+**Budgets**
+- One monthly budget with a progress ring and a per-day allowance for the rest of the month.
+- Limits per category, with warnings at 80% and when you go over.
+
+**Your categories**
+- Built in: Rent, Groceries, Bills, Transport, Health, Education, Food, Subscriptions, Shopping, Fun.
+- Income: Salary, Business, Freelance, Gift, Refund, Interest.
+- Add your own and choose whether each counts as a Need, Want or Other.
 
 ## Install
 
-Download `Kharcha-v0.1.0.apk` from [Releases](https://github.com/iamgroot400/kharcha/releases) and open it on your Android phone. Play Protect may warn you because the app reads SMS and isn't from the Play Store; tap **More details → Install anyway**. The release build has cloud backup turned off; build it yourself (below) to connect your own Supabase.
+Download the latest `Kharcha-vX.Y.Z.apk` from [Releases](https://github.com/iamgroot400/kharcha/releases) and open it on your Android phone. Play Protect may warn you because the app reads SMS and isn't from the Play Store; tap **More details → Install anyway**. The release build has cloud backup turned off; build it yourself (below) to connect your own Supabase.
 
 ## AI backup reader (optional)
 
