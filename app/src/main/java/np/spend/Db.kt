@@ -1,0 +1,108 @@
+package np.spend
+
+import android.content.Context
+import androidx.room.*
+import kotlinx.coroutines.flow.Flow
+
+@Entity(indices = [Index("timeMs")])
+data class Txn(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val source: String,
+    val timeMs: Long,
+    val amountPaisa: Long,
+    val payee: String,
+    val isCredit: Boolean,
+    val category: String,
+    val unreadable: Boolean = false,
+    val raw: String,
+    val note: String = "",
+    val reviewed: Boolean = false,
+    val aiTried: Boolean = false, // so a message is sent to the AI at most once
+    val synced: Boolean = false,  // pushed to Supabase; a trigger flips it back on any later edit
+) {
+    fun event() = Event(source, amountPaisa, isCredit, timeMs)
+}
+
+/** Local id of a deleted Txn, so the sync can delete it in Supabase too. */
+@Entity
+data class Tombstone(@PrimaryKey val localId: Long)
+
+/** A payee the user has categorized; key is normalizePayee(payee). */
+@Entity
+data class Rule(@PrimaryKey val payeeKey: String, val category: String)
+
+/** A category the user made up, and which group it counts toward. Built-ins live in DEFAULT_CATS. */
+@Entity
+data class Cat(@PrimaryKey val name: String, val kind: Kind)
+
+@Dao
+interface TxnDao {
+    @Insert suspend fun insert(t: Txn): Long
+    @Update suspend fun update(t: Txn)
+    @Query("DELETE FROM Txn WHERE id = :id") suspend fun delete(id: Long)
+    @Query("SELECT * FROM Txn WHERE unreadable = 1 AND aiTried = 0") suspend fun aiQueue(): List<Txn>
+    @Query("SELECT * FROM Txn WHERE synced = 0 LIMIT 200") suspend fun unsynced(): List<Txn>
+    /** Marks a pushed row synced only if it wasn't edited while the push was in flight. */
+    @Query("UPDATE Txn SET synced = 1 WHERE id = :id AND note = :note AND category = :category AND payee = :payee " +
+        "AND reviewed = :reviewed AND unreadable = :unreadable AND amountPaisa = :amountPaisa")
+    suspend fun markSyncedIf(id: Long, note: String, category: String, payee: String, reviewed: Boolean,
+                             unreadable: Boolean, amountPaisa: Long)
+    @Query("SELECT localId FROM Tombstone") suspend fun tombstones(): List<Long>
+    @Query("DELETE FROM Tombstone WHERE localId IN (:ids)") suspend fun clearTombstones(ids: List<Long>)
+    @Query("SELECT * FROM Txn WHERE id = :id") suspend fun byId(id: Long): Txn?
+    @Query("SELECT * FROM Txn WHERE timeMs >= :from AND timeMs < :to ORDER BY timeMs DESC") suspend fun between(from: Long, to: Long): List<Txn>
+    @Query("SELECT * FROM Txn WHERE timeMs >= :from AND timeMs < :to ORDER BY timeMs DESC") fun betweenFlow(from: Long, to: Long): Flow<List<Txn>>
+    @Query("SELECT * FROM Txn WHERE timeMs >= :sinceMs AND unreadable = 0") suspend fun recent(sinceMs: Long): List<Txn>
+    @Query("SELECT * FROM Txn WHERE note LIKE '%' || :q || '%' OR payee LIKE '%' || :q || '%' ORDER BY timeMs DESC")
+    fun search(q: String): Flow<List<Txn>>
+}
+
+@Dao
+interface RuleDao {
+    @Upsert suspend fun upsert(r: Rule)
+    @Query("SELECT * FROM Rule") suspend fun all(): List<Rule>
+}
+
+@Dao
+interface CatDao {
+    @Upsert suspend fun upsert(c: Cat)
+    @Query("DELETE FROM Cat WHERE name = :name") suspend fun delete(name: String)
+    @Query("SELECT * FROM Cat ORDER BY name") fun flow(): Flow<List<Cat>>
+    @Query("SELECT * FROM Cat") suspend fun all(): List<Cat>
+}
+
+@Database(entities = [Txn::class, Rule::class, Tombstone::class, Cat::class], version = 2, exportSchema = false)
+abstract class Db : RoomDatabase() {
+    abstract fun txns(): TxnDao
+    abstract fun rules(): RuleDao
+    abstract fun cats(): CatDao
+}
+
+/** v1 had a fixed enum (RENT, NECESSITY, ME, OTHER, TRANSFER); v2 stores category names. Keeps every row. */
+val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        val rename = "CASE category WHEN 'RENT' THEN 'Rent' WHEN 'NECESSITY' THEN 'Groceries' WHEN 'ME' THEN 'Shopping' " +
+            "WHEN 'TRANSFER' THEN 'Transfer' ELSE 'Other' END"
+        db.execSQL("UPDATE Txn SET category = $rename") // the sync trigger re-uploads them with the new names
+        db.execSQL("UPDATE Rule SET category = $rename")
+        db.execSQL("CREATE TABLE IF NOT EXISTS Cat (name TEXT NOT NULL PRIMARY KEY, kind TEXT NOT NULL)")
+    }
+}
+
+object AppDb {
+    @Volatile private var db: Db? = null
+    fun get(ctx: Context): Db = db ?: synchronized(this) {
+        db ?: Room.databaseBuilder(ctx.applicationContext, Db::class.java, "spend.db")
+            .addCallback(object : RoomDatabase.Callback() {
+                // Triggers mark every change for sync, so no screen or worker can forget to.
+                override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("CREATE TRIGGER txn_dirty AFTER UPDATE ON Txn WHEN OLD.synced = 1 AND NEW.synced = 1 " +
+                        "BEGIN UPDATE Txn SET synced = 0 WHERE id = NEW.id; END")
+                    db.execSQL("CREATE TRIGGER txn_gone AFTER DELETE ON Txn " +
+                        "BEGIN INSERT OR IGNORE INTO Tombstone(localId) VALUES (OLD.id); END")
+                }
+            })
+            .addMigrations(MIGRATION_1_2)
+            .build().also { db = it }
+    }
+}

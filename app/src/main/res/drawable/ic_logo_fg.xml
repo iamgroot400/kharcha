@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Kharcha logo: a donut chart of the three spending buckets (50 / 30 / 20). 108dp adaptive-icon canvas. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF" android:pathData="M54,54 L54,28 A26,26 0 0,1 54,80 Z" />
+    <path android:fillColor="#A8D1FF" android:pathData="M54,54 L54,80 A26,26 0 0,1 29.27,45.97 Z" />
+    <path android:fillColor="#FFD60A" android:pathData="M54,54 L29.27,45.97 A26,26 0 0,1 54,28 Z" />
+    <path android:fillColor="#007AFF" android:pathData="M44,54 a10,10 0 1,0 20,0 a10,10 0 1,0 -20,0" />
+</vector>
