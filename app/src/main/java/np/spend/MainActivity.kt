@@ -128,7 +128,7 @@ private fun Month(offset: Int, title: String?, query: String = "") {
     LazyColumn(contentPadding = PaddingValues(bottom = 160.dp)) {
         if (title != null) item { LargeTitle(title, monthName.format(Date(from))) }
         if (inbox) item { SetupCard() }
-        item { Summary(totals, custom, if (inbox) Goals.budget(ctx) else 0, Goals.targets(ctx)) }
+        item { Summary(totals, custom, if (inbox) Goals.budget(ctx) else 0, Goals.targets(ctx), incomeTotal(rows), transferTotal(rows)) }
         if (inbox && needsNote.isNotEmpty()) {
             item { SectionHeader("Needs a note") }
             group(needsNote) { t, shape, last -> TxnRow(t, shape, last) }
@@ -166,7 +166,7 @@ private fun <T> LazyListScope.group(list: List<T>, row: @Composable (T, Shape, B
 
 /** Glass card: total (vs budget), a stacked bar by category, each category's share, and Needs/Wants/Other vs goal. */
 @Composable
-private fun Summary(totals: Map<String, Long>, custom: Map<String, Kind>, budget: Long, targets: Map<Kind, Int>) {
+private fun Summary(totals: Map<String, Long>, custom: Map<String, Kind>, budget: Long, targets: Map<Kind, Int>, income: Long, moved: Long) {
     val all = totals.values.sum()
     val sorted = totals.entries.filter { it.value > 0 }.sortedByDescending { it.value }
     val kinds = kindTotals(totals, custom)
@@ -180,6 +180,17 @@ private fun Summary(totals: Map<String, Long>, custom: Map<String, Kind>, budget
         }
         if (budget > 0) Text(if (all > budget) "${formatRs(all - budget)} over budget" else "${formatRs(budget - all)} left this month",
             style = MaterialTheme.typography.bodySmall, color = if (all > budget) Red else Secondary)
+        if (income > 0 || moved > 0) {
+            Spacer(Modifier.height(14.dp))
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Fill).padding(12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                Flow("Money in", "+" + formatRs(income), Green)
+                Flow("Spent", formatRs(all), Label)
+                Flow(if (income >= all) "Saved" else "Overspent", formatRs(kotlin.math.abs(income - all)), if (income >= all) Green else Red)
+            }
+            if (moved > 0) Text("⇄ ${formatRs(moved)} moved between your own accounts (not counted)",
+                Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = Secondary)
+        }
         Spacer(Modifier.height(16.dp))
         Row(Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(6.dp)).background(Fill),
             horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -212,14 +223,20 @@ private fun Summary(totals: Map<String, Long>, custom: Map<String, Kind>, budget
 }
 
 @Composable
+private fun Flow(label: String, value: String, color: Color) = Column {
+    Text(label, style = MaterialTheme.typography.bodySmall, color = Secondary)
+    Text(value, style = MaterialTheme.typography.titleSmall, color = color)
+}
+
+@Composable
 private fun TxnRow(t: Txn, shape: Shape, last: Boolean) {
     val ctx = LocalContext.current
     val tint = colorFor(t.category)
     Column(Modifier.fillMaxWidth().clip(shape).background(Color.White)
-        .clickable(enabled = t.category != TRANSFER) { ctx.startActivity(NoteActivity.intent(ctx, t.id)) }) {
+        .clickable { ctx.startActivity(NoteActivity.intent(ctx, t.id)) }) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(36.dp).clip(CircleShape).background(tint.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-                Text(t.category.take(1).uppercase(), style = MaterialTheme.typography.labelLarge, color = tint)
+                Text(if (t.category == TRANSFER) "⇄" else t.category.take(1).uppercase(), style = MaterialTheme.typography.labelLarge, color = tint)
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
@@ -230,7 +247,7 @@ private fun TxnRow(t: Txn, shape: Shape, last: Boolean) {
                     style = MaterialTheme.typography.bodySmall, color = Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Text((if (t.isCredit) "+" else "") + formatRs(t.amountPaisa), style = MaterialTheme.typography.titleMedium,
-                color = if (t.isCredit) Green else Label)
+                color = when { t.category == TRANSFER -> Secondary; t.isCredit -> Green; else -> Label })
         }
         if (!last) HorizontalDivider(Modifier.padding(start = 64.dp), 0.5.dp, Separator)
     }

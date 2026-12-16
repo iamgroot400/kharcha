@@ -48,15 +48,26 @@ class NoteActivity : ComponentActivity() {
                 var txn by remember { mutableStateOf<Txn?>(if (id < 0) blank else null) }
                 if (id >= 0) LaunchedEffect(id) { txn = db.txns().byId(id) ?: run { finish(); null } }
                 val custom by remember { db.cats().flow() }.collectAsState(emptyList())
-                txn?.let { t -> NoteForm(t, custom.map { it.name }, isNew = id < 0, onCancel = ::finish) { edited ->
+                txn?.let { t -> NoteForm(t, custom.map { it.name }, isNew = id < 0, onCancel = ::finish,
+                    onDelete = { lifecycleScope.launch {
+                        db.txns().delete(t.id); PaymentPrompt.dismiss(this@NoteActivity, t.id); Cloud.kick(this@NoteActivity); finish()
+                    } }) { edited ->
                     lifecycleScope.launch {
                         val cat = edited.category
-                        if (cat !in DEFAULT_CATS && custom.none { it.name == cat }) db.cats().upsert(Cat(cat, Kind.OTHER))
+                        if (cat != TRANSFER && cat !in DEFAULT_CATS && cat !in INCOME_CATS && custom.none { it.name == cat })
+                            db.cats().upsert(Cat(cat, Kind.OTHER))
                         if (id < 0) db.txns().insert(edited)
                         else {
                             db.txns().update(edited.copy(reviewed = true))
-                            if (edited.payee.isNotBlank()) db.rules().upsert(Rule(normalizePayee(edited.payee), cat))
                             PaymentPrompt.dismiss(this@NoteActivity, t.id)
+                        }
+                        if (edited.payee.isNotBlank()) db.rules().upsert(Rule(ruleKey(edited.payee, edited.isCredit), cat))
+                        // Marking one half of a self transfer also marks the other half (bank out → wallet in), if Kharcha saw it.
+                        if (cat == TRANSFER) {
+                            val near = db.txns().recent(edited.timeMs - 10 * 60_000L).filter { it.id != edited.id && it.category != TRANSFER }
+                            isOwnTransfer(edited.event(), near.map { it.event() })?.let { pe ->
+                                near.first { it.event() == pe }.let { db.txns().update(it.copy(category = TRANSFER, reviewed = true)) }
+                            }
                         }
                         Cloud.kick(this@NoteActivity)
                         finish()
@@ -67,42 +78,64 @@ class NoteActivity : ComponentActivity() {
     }
 }
 
+private enum class Dir(val label: String) { OUT("Money out"), IN("Money in"), SELF("Self transfer") }
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun NoteForm(t: Txn, custom: List<String>, isNew: Boolean, onCancel: () -> Unit, onSave: (Txn) -> Unit) {
-    var amount by remember { mutableStateOf(if (isNew) "" else (t.amountPaisa / 100.0).toString()) }
+private fun NoteForm(t: Txn, custom: List<String>, isNew: Boolean, onCancel: () -> Unit, onDelete: () -> Unit, onSave: (Txn) -> Unit) {
+    var amount by remember { mutableStateOf(if (isNew) "" else java.math.BigDecimal(t.amountPaisa).movePointLeft(2).stripTrailingZeros().toPlainString()) }
     var payee by remember { mutableStateOf(t.payee) }
     var note by remember { mutableStateOf(t.note) }
+    var dir by remember { mutableStateOf(when { t.category == TRANSFER -> Dir.SELF; t.isCredit -> Dir.IN; else -> Dir.OUT }) }
     var cat by remember { mutableStateOf(t.category) }
     var newCat by remember { mutableStateOf("") }
     var adding by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     val paisa = parseAmount("Rs " + amount.trim())
-    val chosen = if (adding) newCat.trim() else cat
-    val ok = chosen.isNotBlank() && (!isNew || (paisa != null && paisa > 0))
+    val options = when (dir) {
+        Dir.OUT -> (DEFAULT_CATS.keys + custom).distinct()
+        Dir.IN -> (INCOME_CATS + custom).distinct()
+        Dir.SELF -> emptyList()
+    }
+    // Switching direction drops a category that doesn't belong there (e.g. "Salary" on money out).
+    val chosen = when { dir == Dir.SELF -> TRANSFER; adding -> newCat.trim(); cat in options -> cat
+        dir == Dir.IN -> OTHER_INCOME; else -> OTHER }
+    val ok = chosen.isNotBlank() && paisa != null && paisa > 0
 
     Column(Modifier.background(Color.White).padding(24.dp).widthIn(min = 300.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        if (isNew) {
-            Text("New Spending", style = MaterialTheme.typography.headlineSmall)
-            Field(amount, { amount = it.filter { c -> c.isDigit() || c == '.' } }, "Amount (Rs)",
-                Modifier.focusRequester(focus), MaterialTheme.typography.headlineMedium, KeyboardType.Decimal)
-            Field(payee, { payee = it }, "Paid to (shop, person)")
-        } else {
-            Text(formatRs(t.amountPaisa), style = MaterialTheme.typography.headlineLarge)
-            Text(t.payee.ifBlank { "Payment" }, style = MaterialTheme.typography.bodyMedium, color = Secondary)
+        Text(if (isNew) "New Entry" else "Edit", style = MaterialTheme.typography.headlineSmall)
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Fill).padding(3.dp)) {
+            Dir.entries.forEach { d ->
+                Text(d.label, Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(if (d == dir) Color.White else Color.Transparent)
+                    .clickable { dir = d; adding = false }.padding(vertical = 8.dp),
+                    style = MaterialTheme.typography.labelMedium, color = Label, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
         }
-        Field(note, { note = it }, "What was this for?", if (isNew) Modifier else Modifier.focusRequester(focus))
-        Text("CATEGORY", style = MaterialTheme.typography.labelMedium, color = Secondary)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            (DEFAULT_CATS.keys + custom).distinct().forEach { c -> Pill(c, !adding && cat == c) { cat = c; adding = false } }
-            Pill("+ New", adding) { adding = true }
+        Field(amount, { amount = it.filter { c -> c.isDigit() || c == '.' } }, "Amount (Rs)",
+            if (isNew) Modifier.focusRequester(focus) else Modifier, MaterialTheme.typography.headlineMedium, KeyboardType.Decimal)
+        Field(payee, { payee = it }, when (dir) { Dir.OUT -> "Paid to (shop, person)"; Dir.IN -> "From (employer, person)"; Dir.SELF -> "Which account (optional)" })
+        Field(note, { note = it }, if (dir == Dir.SELF) "Note (optional)" else "What was this for?", if (isNew) Modifier else Modifier.focusRequester(focus))
+        if (dir == Dir.SELF) Text("Moving money between your own accounts. It won't count as spending or income.",
+            style = MaterialTheme.typography.bodySmall, color = Secondary)
+        else {
+            Text("CATEGORY", style = MaterialTheme.typography.labelMedium, color = Secondary)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                options.forEach { c -> Pill(c, !adding && chosen == c) { cat = c; adding = false } }
+                Pill("+ New", adding) { adding = true }
+            }
+            if (adding) Field(newCat, { newCat = it.take(24) }, "Category name, e.g. Gym")
         }
-        if (adding) Field(newCat, { newCat = it.take(24) }, "Category name, e.g. Gym")
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            if (!isNew) TextButton({ if (confirmDelete) onDelete() else confirmDelete = true }) {
+                Text(if (confirmDelete) "Tap again to delete" else "Delete", color = Red)
+            }
+            Spacer(Modifier.weight(1f))
             TextButton(onCancel) { Text(if (isNew) "Cancel" else "Later") }
-            Button({ onSave(t.copy(note = note.trim(), category = chosen, payee = payee.trim(),
-                amountPaisa = if (isNew) paisa!! else t.amountPaisa)) }, enabled = ok, shape = RoundedCornerShape(12.dp)) { Text("Save") }
+            Button({ onSave(t.copy(note = note.trim(), category = chosen, payee = payee.trim(), amountPaisa = paisa!!,
+                isCredit = dir == Dir.IN || (dir == Dir.SELF && t.isCredit))) },
+                enabled = ok, shape = RoundedCornerShape(12.dp)) { Text("Save") }
         }
     }
 }

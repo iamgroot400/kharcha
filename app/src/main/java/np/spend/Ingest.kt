@@ -42,9 +42,9 @@ object Ingest {
 
         val transfer = p.isTransfer || partner != null
         val learned = db.rules().all().associate { it.payeeKey to it.category }
-        val cat = if (transfer) TRANSFER else categorize(p.payee, learned)
+        val cat = if (transfer) TRANSFER else if (p.isCredit) categorizeIncome(p.payee, learned) else categorize(p.payee, learned)
         val t = Txn(id = replaceId ?: 0, source = source, timeMs = timeMs, amountPaisa = p.amountPaisa, payee = p.payee,
-            isCredit = p.isCredit, category = cat, raw = text, reviewed = transfer || p.isCredit, aiTried = replaceId != null)
+            isCredit = p.isCredit, category = cat, raw = text, reviewed = cat == TRANSFER || p.isCredit, aiTried = replaceId != null)
         val saved = if (replaceId != null) t.also { dao.update(it) } else t.copy(id = dao.insert(t))
         return if (saved.reviewed) null else saved
     }

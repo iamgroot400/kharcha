@@ -46,3 +46,9 @@ class WeeklyWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
 /** Spending only: no credits, no unreadable rows, no transfers. */
 fun spendTotals(rows: List<Txn>): Map<String, Long> =
     monthTotals(rows.filter { !it.isCredit && !it.unreadable }.map { it.category to it.amountPaisa })
+
+/** Money in, not counting transfers between your own accounts. */
+fun incomeTotal(rows: List<Txn>): Long = rows.filter { it.isCredit && !it.unreadable && it.category != TRANSFER }.sumOf { it.amountPaisa }
+
+/** Money moved between your own accounts this month (shown, never counted). Each transfer has two halves; count the money once. */
+fun transferTotal(rows: List<Txn>): Long = rows.filter { !it.isCredit && !it.unreadable && it.category == TRANSFER }.sumOf { it.amountPaisa }

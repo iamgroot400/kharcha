@@ -18,6 +18,17 @@ val DEFAULT_CATS: Map<String, Kind> = linkedMapOf(
     OTHER to Kind.OTHER,
 )
 
+/** Categories for money coming in. Income never counts toward spending or the 50/30/20 goal. */
+const val OTHER_INCOME = "Other income"
+val INCOME_CATS = listOf("Salary", "Business", "Freelance", "Gift", "Refund", "Interest", OTHER_INCOME)
+
+/** Rule key for a payee. Money in and out learn separately, so getting paid by RAM never turns into "Food" because you once bought him lunch. */
+fun ruleKey(payee: String, isCredit: Boolean) = (if (isCredit) "in:" else "") + normalizePayee(payee)
+
+/** Category for money coming in: what you chose for this sender before, else "Other income". */
+fun categorizeIncome(payee: String, learned: Map<String, String>): String =
+    learned[ruleKey(payee, true)] ?: OTHER_INCOME
+
 fun kindOf(cat: String, custom: Map<String, Kind>): Kind = DEFAULT_CATS[cat] ?: custom[cat] ?: Kind.OTHER
 
 data class Parsed(val amountPaisa: Long, val payee: String, val isCredit: Boolean, val isTransfer: Boolean)
