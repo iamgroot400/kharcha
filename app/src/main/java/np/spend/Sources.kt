@@ -5,6 +5,7 @@ object Sources {
     private val ids = listOf(
         "gbbl_alert" to "garima",       // Garima Bikas Bank SMS
         "gbime_alert" to "globalime",   // Global IME Bank SMS
+        "com.swifttechnology.globalsmart" to "globalime", // Global Smart Plus app; same source as the SMS so the pair dedupes
         "com.f1soft.esewa" to "esewa",  // eSewa app notifications
         "com.khalti" to "khalti",       // Khalti app notifications
     )

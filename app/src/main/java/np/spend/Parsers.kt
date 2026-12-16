@@ -6,10 +6,13 @@ object Parsers {
     private val CREDIT = Regex("""(?i)\b(deposited|credited|received)\b""")
     private val TRF = Regex("""(?i)trf to\s+(.+?)\s+from\s+([^/\s]+)""")  // "Trf to RAM from XXX/Education"
     private val POS = Regex("""(?i)POS/(.+?)\s*(?:\+|$)""")              // "from:POS/Cloudflare +1888..."
+    // Global Smart Plus writes "Deposited 30.00 from ..." with no Rs/NPR: accept a number only right after a money verb.
+    private val BARE = Regex("""(?i)\b(?:deposited|credited|debited|withdrawn|paid|received)(?:\s+by)?\s+([\d,]+\.\d{2})\b""")
+    private fun bareAmount(t: String) = BARE.find(t)?.groupValues?.get(1)?.replace(",", "")?.let { java.math.BigDecimal(it).movePointRight(2).toLong() }
     private val WALLET = Regex("""(?i)\b(esewa|khalti)\b""")             // bank → own wallet load
 
     fun parse(source: String, text: String): Parsed? {
-        val amount = parseAmount(text) ?: return null
+        val amount = parseAmount(text) ?: bareAmount(text) ?: return null
         if (source == "esewa" || source == "khalti") return wallet(text, amount)
         // Direction = whichever word comes first, so "withdrawn ... remarks: received" stays a debit.
         val d = DEBIT.find(text)?.range?.first ?: Int.MAX_VALUE

@@ -30,9 +30,19 @@ class ParsersTest {
     @Test fun walletLoadIsTransfer() = assertEquals(true,
         Parsers.parse("globalime", "Withdrawn Rs 1,000.00 From A/C:###0000 with Remarks:eSewa load XXX Txn ID:ABC126")?.isTransfer)
 
+    // Global Smart Plus app notifications (title + text, as NotifListener joins them)
+    private val appReceive = "Internal Bank Transfer- RECEIVE Deposited 30.00 from A/C:###0000 on 12/16/2026, 11:10:27 AM. TX ID: ABC127"
+    private val appSend = "Internal Bank Transfer- SEND Your A/C is Debited By NPR 30.00 On 12/16/2026, 11:09:58 AM from A/C ###1111 " +
+        "to A/C ###0000 with Remarks MOS/Trf to RAM from XXX/Beauty and Fashion TXN ID:ABC128"
+
+    @Test fun gbimeApp_receiveWithoutCurrency() = assertEquals(Parsed(3000, "", isCredit = true, isTransfer = false), Parsers.parse("globalime", appReceive))
+    @Test fun gbimeApp_send() = assertEquals(Parsed(3000, "RAM", isCredit = false, isTransfer = false), Parsers.parse("globalime", appSend))
+    @Test fun bareNumberWithoutMoneyWordIgnored() = assertNull(Parsers.parse("globalime", "Your login on 12/16/2026 at 11:10 from new device"))
+
     @Test fun senders() {
         assertEquals("garima", Sources.match("GBBL_ALERT"))
         assertEquals("globalime", Sources.match("GBIME_ALERT"))
         assertEquals("globalime", Sources.match("AD-GBIME_ALERT")) // some networks prefix the sender id
+        assertEquals("globalime", Sources.match("com.swifttechnology.globalsmart")) // Global Smart Plus app
     }
 }
