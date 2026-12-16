@@ -22,3 +22,14 @@ class AcceptAiTest {
     @Test fun keepsTransferFlag() = assertEquals(true,
         acceptAi("Rs 5,000 loaded to eSewa from Global IME", AiResult(true, "Rs 5,000", "eSewa", isCredit = true, isOwnTransfer = true))?.isTransfer)
 }
+
+class ParseAiReplyTest {
+    private val json = """{"is_payment": true, "amount_text": "Rs 450.00", "payee": "FOODMANDU", "is_credit": false, "is_own_transfer": false}"""
+
+    @Test fun bareJson() = assertEquals(AiResult(true, "Rs 450.00", "FOODMANDU"), parseAiReply(json))
+    @Test fun fencedJson() = assertEquals("Rs 450.00", parseAiReply("```json\n$json\n```")?.amountText)
+    @Test fun jsonWithChatter() = assertEquals(true, parseAiReply("Sure! Here it is: $json Hope that helps.")?.isPayment)
+    @Test fun noJson() = assertNull(parseAiReply("I can't help with that."))
+    @Test fun brokenJson() = assertNull(parseAiReply("{\"is_payment\": tru"))
+    @Test fun missingKeysAreSafeDefaults() = assertEquals(false, parseAiReply("{}")?.isPayment)
+}

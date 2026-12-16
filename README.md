@@ -8,9 +8,17 @@
 
 An Android app for Nepal that logs your spending automatically from the SMS and notifications your bank and wallets (eSewa, Khalti, Global IME, Garima…) already send you. Each time you pay, it asks what the payment was for, then sorts it into categories (Rent, Groceries, Food, Subscriptions… or your own), and checks your Needs / Wants / Other split against your goal. You can also add cash spending by hand.
 
-- No bank logins. Your data stays on your phone unless you turn on cloud backup (your own Supabase project) or the AI backup reader (your own Anthropic key). Both are off by default.
+- No bank logins. Your data stays on your phone unless you turn on cloud backup (your own Supabase project) or the AI backup reader. Both are off by default.
 - Learns from your corrections.
 - Free and open source (GPL-3.0).
+
+## Install
+
+Download `Kharcha-v0.1.0.apk` from [Releases](https://github.com/iamgroot400/kharcha/releases) and open it on your Android phone. Play Protect may warn you because the app reads SMS and isn't from the Play Store; tap **More details → Install anyway**. The release build has cloud backup turned off; build it yourself (below) to connect your own Supabase.
+
+## AI backup reader (optional)
+
+When Kharcha can't read a message, it can ask an AI. Use **any provider you have a key for**, free or paid: Groq, Google Gemini, OpenRouter, OpenAI, Anthropic Claude, DeepSeek, Mistral, or any OpenAI-compatible API. Pick it in **Settings → AI backup reader**, paste your key, and save. Only unreadable messages are sent, and every answer is checked against the original message before it's saved.
 
 ## Build
 Open this folder in Android Studio and run on your phone (USB debugging on).

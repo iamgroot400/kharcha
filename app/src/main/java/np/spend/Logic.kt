@@ -124,3 +124,25 @@ fun acceptAi(text: String, r: AiResult): Parsed? {
     // Blank payee is fine (bank SMS often omit it); the popup asks you anyway. Cap length so junk can't flood the UI.
     return Parsed(amount, r.payee.trim().take(60), r.isCredit, r.isOwnTransfer)
 }
+
+/** What the AI extracts from one message. Checked by acceptAi() before anything is saved. */
+data class AiResult(
+    val isPayment: Boolean = false,
+    val amountText: String = "",
+    val payee: String = "",
+    val isCredit: Boolean = false,
+    val isOwnTransfer: Boolean = false,
+)
+
+/**
+ * Reads the AI's reply. Models from different providers wrap JSON differently
+ * (bare, in ```json fences, or with a sentence around it), so take the outermost {...}.
+ * Null if there's no usable JSON: the message stays in "Couldn't read".
+ */
+fun parseAiReply(reply: String): AiResult? {
+    val start = reply.indexOf('{'); val end = reply.lastIndexOf('}')
+    if (start < 0 || end <= start) return null
+    val j = try { org.json.JSONObject(reply.substring(start, end + 1)) } catch (e: org.json.JSONException) { return null }
+    return AiResult(j.optBoolean("is_payment"), j.optString("amount_text"), j.optString("payee"),
+        j.optBoolean("is_credit"), j.optBoolean("is_own_transfer"))
+}

@@ -18,10 +18,22 @@ android {
         minSdk = 26
         targetSdk = 37
         versionCode = 1
-        versionName = "0.1"
+        versionName = "0.1.0"
         buildConfigField("String", "SUPABASE_URL", quoted("supabase.url"))
         buildConfigField("String", "SUPABASE_KEY", quoted("supabase.key"))
     }
+    // Release signing key also lives only in local.properties (release.store, release.password); builds unsigned without it.
+    val store = local.getProperty("release.store")
+    signingConfigs { if (store != null) create("release") {
+        storeFile = file(store); storePassword = local.getProperty("release.password")
+        keyAlias = "kharcha"; keyPassword = local.getProperty("release.password")
+    } }
+    buildTypes { release {
+        // Public APKs must never carry the maintainer's own Supabase project: everyone sets up their own.
+        buildConfigField("String", "SUPABASE_URL", "\"\"")
+        buildConfigField("String", "SUPABASE_KEY", "\"\"")
+        signingConfig = signingConfigs.findByName("release")
+    } }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -41,7 +53,6 @@ dependencies {
     implementation("androidx.room:room-ktx:2.8.5")
     ksp("androidx.room:room-compiler:2.8.5")
     implementation("androidx.work:work-runtime-ktx:2.12.0")
-    // Only used by the opt-in AI backup reader (AiWorker); nothing calls it unless the user turns AI on.
-    implementation("com.anthropic:anthropic-java:3.22.0")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303") // Android's org.json is a stub in JVM unit tests
 }

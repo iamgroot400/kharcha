@@ -421,20 +421,44 @@ private fun AboutScreen() {
 private fun AiSettingsScreen() {
     val ctx = LocalContext.current
     var on by remember { mutableStateOf(AiSettings.on(ctx)) }
+    var provider by remember { mutableStateOf(AiSettings.provider(ctx)) }
+    var url by remember { mutableStateOf(AiSettings.baseUrl(ctx)) }
+    var model by remember { mutableStateOf(AiSettings.model(ctx)) }
     var key by remember { mutableStateOf(AiSettings.key(ctx)) }
     var saved by remember { mutableStateOf(false) }
+    val error = remember(saved) { AiSettings.lastError(ctx) }
     SettingRow("Read unknown messages with AI") {
         Switch(on, { on = it; saved = false }, colors = SwitchDefaults.colors(checkedTrackColor = Green,
             checkedThumbColor = Color.White, checkedBorderColor = Green))
     }
-    Field(key, { key = it; saved = false }, "Anthropic API key", secret = true)
+    Footnote("AI service")
+    @OptIn(ExperimentalLayoutApi::class)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        AI_PROVIDERS.forEach { p ->
+            val sel = p.name == provider
+            Text(p.name, Modifier.clip(RoundedCornerShape(10.dp)).background(if (sel) Blue else Fill)
+                .clickable { provider = p.name; url = p.baseUrl; model = p.model; saved = false }
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+                style = MaterialTheme.typography.labelMedium, color = if (sel) Color.White else Label)
+        }
+    }
+    Field(url, { url = it; saved = false }, "API address (https://…/v1)")
+    Field(model, { model = it; saved = false }, "Model name")
+    Field(key, { key = it; saved = false }, "API key", secret = true)
     PrimaryButton("Save", {
-        AiSettings.save(ctx, on, key)
+        AiSettings.save(ctx, on, provider, url, model, key)
         if (AiSettings.enabled(ctx)) AiWorker.enqueue(ctx) // also retries messages already waiting
         saved = true
     })
-    Footnote(if (saved) (if (AiSettings.enabled(ctx)) "AI backup is on." else "AI backup is off.")
-        else "Off by default. Only messages Kharcha couldn't read are sent to Claude, using your own key. Everything else stays on your phone.")
+    val keyPage = AI_PROVIDERS.firstOrNull { it.name == provider }?.keyPage ?: ""
+    Footnote(when {
+        error.isNotBlank() -> "Last try failed: $error. Check the key, model and address."
+        saved && AiSettings.enabled(ctx) -> "AI backup is on with $provider."
+        saved && on -> "Not on yet: add a key, a model and an https address."
+        saved -> "AI backup is off."
+        else -> "Optional and off by default. Use any AI you have a key for, free or paid (get one at $keyPage). " +
+            "Only messages Kharcha couldn't read are sent, and every answer is checked against the message before it's saved."
+    })
 }
 
 @Composable
