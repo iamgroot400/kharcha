@@ -10,6 +10,7 @@ object Parsers {
 
     fun parse(source: String, text: String): Parsed? {
         val amount = parseAmount(text) ?: return null
+        if (source == "esewa" || source == "khalti") return wallet(text, amount)
         // Direction = whichever word comes first, so "withdrawn ... remarks: received" stays a debit.
         val d = DEBIT.find(text)?.range?.first ?: Int.MAX_VALUE
         val c = CREDIT.find(text)?.range?.first ?: Int.MAX_VALUE
@@ -19,7 +20,7 @@ object Parsers {
             // GBBL alerts never name the other side; the payment popup asks you.
             "garima" -> Parsed(amount, "", credit, isTransfer = false)
             "globalime" -> globalIme(text, amount, credit)
-            else -> null // eSewa / Khalti: formats not seen yet → AI backup or "Couldn't read"
+            else -> null // unknown source → AI backup or "Couldn't read"
         }
     }
 
@@ -29,5 +30,24 @@ object Parsers {
         val toYourself = trf != null && normalizePayee(trf.groupValues[1]) == normalizePayee(trf.groupValues[2])
         val walletLoad = !credit && WALLET.containsMatchIn(text)
         return Parsed(amount, payee, credit, isTransfer = toYourself || walletLoad)
+    }
+
+    // Wallets don't publish their wording, so read the phrasing every payment notification shares.
+    private val NOT_DONE = Regex("""(?i)\b(otp|failed|unsuccessful|declined|pending|cancel+ed|reversed|requested|request|offer|up to|win|chance|expires?)\b""")
+    private val W_OUT = Regex("""(?i)\b(paid|sent|payment|top-?up|purchased?|transferred|debited|withdrawn)\b""")
+    private val W_IN = Regex("""(?i)\b(received|credited|deposited|refund(ed)?|cashback)\b""")
+    private val LOAD = Regex("""(?i)\bload(ed)?\b""")
+    private const val END = """(?=\s+(?:via|on|using|from|is|has|was|successful(?:ly)?|txn|ref)\b|[.,;!]|$)"""
+    private val TO = Regex("""(?i)\b(?:to|for|at)\s+(.+?)$END""")
+    private val FROM = Regex("""(?i)\bfrom\s+(.+?)$END""")
+
+    private fun wallet(text: String, amount: Long): Parsed? {
+        if (NOT_DONE.containsMatchIn(text)) return null
+        // Bank → own wallet: the bank SMS shows the other half, and the pair is matched as a transfer.
+        if (LOAD.containsMatchIn(text)) return Parsed(amount, "", isCredit = true, isTransfer = true)
+        val credit = W_IN.containsMatchIn(text) && !Regex("""(?i)\b(paid|sent|top-?up|purchased?)\b""").containsMatchIn(text)
+        if (!credit && !W_OUT.containsMatchIn(text)) return null // e.g. a balance alert
+        val payee = (if (credit) FROM else TO).find(text)?.groupValues?.get(1)?.trim()?.take(60) ?: ""
+        return Parsed(amount, payee, credit, isTransfer = false)
     }
 }

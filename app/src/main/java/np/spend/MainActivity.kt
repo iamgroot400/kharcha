@@ -405,7 +405,7 @@ private fun TrackingScreen() {
     SettingRow("Read wallet notifications") { Text(if (listenerOn) "On" else "Off", color = if (listenerOn) Green else Secondary) }
     if (!granted) PrimaryButton("Allow SMS & Notifications", askPerms)
     if (!listenerOn) PrimaryButton("Allow Notification Access", openListener)
-    Footnote("Supported now: Global IME and Garima Bikas Bank SMS. eSewa and Khalti are read once their message format is added.")
+    Footnote("Reads Global IME and Garima Bikas Bank SMS, and eSewa and Khalti notifications. Anything it can't read shows under Couldn't read.")
 }
 
 @Composable
