@@ -215,3 +215,24 @@ fun NavGlyph(icon: NavIcon, color: Color, modifier: Modifier = Modifier.size(24.
         NavIcon.MORE -> listOf(.22f, .5f, .78f).forEach { x -> drawCircle(color, w * .07f, Offset(w * x, w / 2)) }
     }
 }
+
+/** Filled pill button in one color. */
+@Composable
+fun SmallButton(text: String, color: Color, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) =
+    Text(text, modifier.clip(ControlShape).background(if (enabled) color.copy(alpha = 0.14f) else Fill).tap(enabled = enabled, onClick = onClick)
+        .padding(horizontal = Sp.l, vertical = 10.dp), style = MaterialTheme.typography.labelLarge,
+        color = if (enabled) color else Secondary, textAlign = TextAlign.Center)
+
+/** Tinted one-line tip. */
+@Composable
+fun Tip(icon: String, text: String, tint: Color = Blue) =
+    Row(Modifier.fillMaxWidth().clip(CardShape).background(tint.copy(alpha = 0.10f)).padding(Sp.l), verticalAlignment = Alignment.CenterVertically) {
+        Text(icon, style = MaterialTheme.typography.titleLarge)
+        Spacer(Modifier.width(Sp.m))
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = Label)
+    }
+
+/** "‹ More" back link at the top of a screen opened from the More tab. */
+@Composable
+fun BackRow(onBack: () -> Unit) =
+    Text("‹ More", Modifier.padding(top = Sp.m).tap(onClick = onBack), style = MaterialTheme.typography.labelLarge, color = Blue)

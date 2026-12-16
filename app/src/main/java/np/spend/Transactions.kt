@@ -34,6 +34,7 @@ fun startOfDay(t: Long): Long = Calendar.getInstance().apply {
 fun TransactionsScreen() {
     val ctx = LocalContext.current
     val db = remember { AppDb.get(ctx) }
+    val openTxn = LocalOpenTxn.current
     var offset by rememberSaveable { mutableIntStateOf(0) }
     var query by rememberSaveable { mutableStateOf("") }
     var type by rememberSaveable { mutableIntStateOf(0) } // 0 all, 1 income, 2 expense
@@ -84,7 +85,7 @@ fun TransactionsScreen() {
                     Text(dayHeading(day), Modifier.padding(top = Sp.l, bottom = Sp.s, start = Sp.xs),
                         style = MaterialTheme.typography.labelLarge, color = Secondary)
                     KCard(padding = 0.dp) {
-                        list.forEachIndexed { i, t -> TxnLine(t, i < list.lastIndex) { ctx.startActivity(NoteActivity.intent(ctx, t.id)) } }
+                        list.forEachIndexed { i, t -> TxnLine(t, i < list.lastIndex) { openTxn(t) } }
                     }
                 }
             }

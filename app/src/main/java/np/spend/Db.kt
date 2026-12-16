@@ -50,6 +50,7 @@ interface TxnDao {
     @Query("SELECT localId FROM Tombstone") suspend fun tombstones(): List<Long>
     @Query("DELETE FROM Tombstone WHERE localId IN (:ids)") suspend fun clearTombstones(ids: List<Long>)
     @Query("SELECT * FROM Txn WHERE id = :id") suspend fun byId(id: Long): Txn?
+    @Query("SELECT * FROM Txn WHERE id = :id") fun byIdFlow(id: Long): Flow<Txn?>
     @Query("SELECT * FROM Txn WHERE timeMs >= :from AND timeMs < :to ORDER BY timeMs DESC") suspend fun between(from: Long, to: Long): List<Txn>
     @Query("SELECT * FROM Txn WHERE timeMs >= :from AND timeMs < :to ORDER BY timeMs DESC") fun betweenFlow(from: Long, to: Long): Flow<List<Txn>>
     @Query("SELECT * FROM Txn WHERE timeMs >= :sinceMs AND unreadable = 0") suspend fun recent(sinceMs: Long): List<Txn>
@@ -82,12 +83,39 @@ interface BudgetDao {
     @Query("SELECT * FROM Budget ORDER BY category") fun flow(): Flow<List<Budget>>
 }
 
-@Database(entities = [Txn::class, Rule::class, Tombstone::class, Cat::class, Budget::class], version = 3, exportSchema = false)
+/** Something you're saving towards. Money is moved in by hand; the app never touches a real account. */
+@Entity
+data class SavingsGoal(@PrimaryKey(autoGenerate = true) val id: Long = 0, val name: String, val icon: String,
+                       val targetPaisa: Long, val savedPaisa: Long = 0, val deadlineMs: Long = 0)
+
+/** An account, holding or debt you track by hand for net worth. Debts count against it. */
+@Entity
+data class Asset(@PrimaryKey(autoGenerate = true) val id: Long = 0, val name: String, val kind: String,
+                 val valuePaisa: Long, val updatedMs: Long)
+
+@Dao
+interface GoalDao {
+    @Upsert suspend fun upsert(g: SavingsGoal)
+    @Query("DELETE FROM SavingsGoal WHERE id = :id") suspend fun delete(id: Long)
+    @Query("SELECT * FROM SavingsGoal ORDER BY id") fun flow(): Flow<List<SavingsGoal>>
+}
+
+@Dao
+interface AssetDao {
+    @Upsert suspend fun upsert(a: Asset)
+    @Query("DELETE FROM Asset WHERE id = :id") suspend fun delete(id: Long)
+    @Query("SELECT * FROM Asset ORDER BY kind, name") fun flow(): Flow<List<Asset>>
+}
+
+@Database(entities = [Txn::class, Rule::class, Tombstone::class, Cat::class, Budget::class, SavingsGoal::class, Asset::class],
+    version = 4, exportSchema = false)
 abstract class Db : RoomDatabase() {
     abstract fun txns(): TxnDao
     abstract fun rules(): RuleDao
     abstract fun cats(): CatDao
     abstract fun budgets(): BudgetDao
+    abstract fun goals(): GoalDao
+    abstract fun assets(): AssetDao
 }
 
 /** v1 had a fixed enum (RENT, NECESSITY, ME, OTHER, TRANSFER); v2 stores category names. Keeps every row. */
@@ -108,6 +136,16 @@ val MIGRATION_2_3 = object : androidx.room.migration.Migration(2, 3) {
     }
 }
 
+/** v4 adds savings goals and wealth. New tables only. */
+val MIGRATION_3_4 = object : androidx.room.migration.Migration(3, 4) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS SavingsGoal (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL, " +
+            "icon TEXT NOT NULL, targetPaisa INTEGER NOT NULL, savedPaisa INTEGER NOT NULL, deadlineMs INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS Asset (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL, " +
+            "kind TEXT NOT NULL, valuePaisa INTEGER NOT NULL, updatedMs INTEGER NOT NULL)")
+    }
+}
+
 object AppDb {
     @Volatile private var db: Db? = null
     fun get(ctx: Context): Db = db ?: synchronized(this) {
@@ -121,7 +159,7 @@ object AppDb {
                         "BEGIN INSERT OR IGNORE INTO Tombstone(localId) VALUES (OLD.id); END")
                 }
             })
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
             .build().also { db = it }
     }
 }

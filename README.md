@@ -51,6 +51,14 @@ An Android app for Nepal that logs your spending automatically from the SMS and 
 - One monthly budget with a progress ring and a per-day allowance for the rest of the month.
 - Limits per category, with warnings at 80% and when you go over.
 
+**More**
+- Savings Goals: save towards a target with an optional deadline; shows how much a month you need.
+- My Wealth: bank, wallet, cash, shares, gold, loans and cards you enter yourself, with net worth.
+- Calendar: spending by day, no-spend days, and recurring bills expected this month.
+- Assistant: ask questions about your money using your own AI key (optional, off until you set one).
+- Recurring payments like rent, Netflix or electricity are found from your history and shown as upcoming.
+- Tap any payment for full details, including the original SMS or notification.
+
 **Your categories**
 - Built in: Rent, Groceries, Bills, Transport, Health, Education, Food, Subscriptions, Shopping, Fun.
 - Income: Salary, Business, Freelance, Gift, Refund, Interest.

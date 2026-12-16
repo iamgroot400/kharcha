@@ -9,7 +9,7 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
-private class AiHttpError(val code: Int, val body: String) : Exception("HTTP $code")
+class AiHttpError(val code: Int, val body: String) : Exception("HTTP $code")
 
 private val SYSTEM = """
 You read one payment SMS or app notification from a Nepali bank or wallet (eSewa, Khalti, bank alerts).
@@ -29,7 +29,7 @@ class AiWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, pa
         if (!AiSettings.enabled(ctx)) return Result.success()
         val db = AppDb.get(ctx)
         for (row in db.txns().aiQueue()) {
-            val reply = try { ask(ctx, row.raw) }
+            val reply = try { aiChat(ctx, SYSTEM, listOf("user" to row.raw)) }
                 catch (e: IOException) { return Result.retry() } // offline or timed out
                 catch (e: AiHttpError) {
                     if (e.code == 429 || e.code >= 500) return Result.retry()
@@ -48,15 +48,27 @@ class AiWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, pa
         return Result.success()
     }
 
-    /** One request; returns the model's text. Anthropic has its own API shape, everyone else is OpenAI-compatible. */
-    private fun ask(ctx: Context, text: String): String {
+    companion object {
+        fun enqueue(ctx: Context) = WorkManager.getInstance(ctx).enqueueUniqueWork("ai-read", ExistingWorkPolicy.APPEND_OR_REPLACE,
+            OneTimeWorkRequestBuilder<AiWorker>()
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .build())
+    }
+}
+
+/**
+ * One blocking chat request with the user's own AI settings; returns the model's text.
+ * [messages] are (role, text) with role "user" or "assistant".
+ * Anthropic has its own API shape, everyone else is OpenAI-compatible.
+ */
+fun aiChat(ctx: Context, system: String, messages: List<Pair<String, String>>): String {
         val base = AiSettings.baseUrl(ctx); val key = AiSettings.key(ctx); val model = AiSettings.model(ctx)
         val claude = base.contains("anthropic.com")
-        val user = JSONObject().put("role", "user").put("content", text)
-        val body = if (claude) JSONObject().put("model", model).put("max_tokens", 2000).put("system", SYSTEM)
-                .put("messages", JSONArray().put(user))
+        val msgs = JSONArray().apply { messages.forEach { (r, t) -> put(JSONObject().put("role", r).put("content", t)) } }
+        val body = if (claude) JSONObject().put("model", model).put("max_tokens", 2000).put("system", system).put("messages", msgs)
             else JSONObject().put("model", model)
-                .put("messages", JSONArray().put(JSONObject().put("role", "system").put("content", SYSTEM)).put(user))
+                .put("messages", JSONArray().put(JSONObject().put("role", "system").put("content", system)).apply {
+                    for (i in 0 until msgs.length()) put(msgs.get(i)) })
         val c = URL(base + if (claude) "/messages" else "/chat/completions").openConnection() as HttpURLConnection
         try {
             c.requestMethod = "POST"; c.connectTimeout = 15_000; c.readTimeout = 120_000; c.doOutput = true
@@ -73,12 +85,4 @@ class AiWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, pa
                 } ?: ""
                 else json.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content") ?: ""
         } finally { c.disconnect() }
-    }
-
-    companion object {
-        fun enqueue(ctx: Context) = WorkManager.getInstance(ctx).enqueueUniqueWork("ai-read", ExistingWorkPolicy.APPEND_OR_REPLACE,
-            OneTimeWorkRequestBuilder<AiWorker>()
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                .build())
-    }
 }

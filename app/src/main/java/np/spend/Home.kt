@@ -32,6 +32,8 @@ fun HomeScreen(onSeeAll: () -> Unit) {
     val from = monthStartOf(0); val lastFrom = monthStartOf(-1)
     val all by remember { db.txns().betweenFlow(lastFrom, monthStartOf(1)) }.collectAsState(null)
     val rows = all ?: return Box(Modifier.fillMaxSize())
+    // Six months, only for spotting recurring payments.
+    val history by remember { db.txns().betweenFlow(monthStartOf(-6), monthStartOf(1)) }.collectAsState(emptyList())
     val now = rows.filter { it.timeMs >= from }
     val elapsed = System.currentTimeMillis() - from
     // Compare with the same stretch of last month, not all of it, so day 5 isn't measured against day 31.
@@ -43,7 +45,7 @@ fun HomeScreen(onSeeAll: () -> Unit) {
     val dayOfMonth = Calendar.getInstance().get(Calendar.DAY_OF_MONTH)
     val daysInMonth = Calendar.getInstance().getActualMaximum(Calendar.DAY_OF_MONTH)
     val totals = spendTotals(now)
-    val open = { t: Txn -> ctx.startActivity(NoteActivity.intent(ctx, t.id)) }
+    val open = LocalOpenTxn.current
 
     LazyColumn(contentPadding = PaddingValues(start = Sp.l, end = Sp.l, bottom = 110.dp)) {
         item {
@@ -72,6 +74,11 @@ fun HomeScreen(onSeeAll: () -> Unit) {
                     "${i + 1} ${SimpleDateFormat("MMM", Locale.getDefault()).format(Date(from))}: ${formatRs(daily[i])}"
                 }
             }
+        }
+        val upcoming = history.let { h -> findRecurring(h).filter { it.nextMs >= startOfDay(System.currentTimeMillis()) && it.nextMs < System.currentTimeMillis() + 31L * 86_400_000 } }
+        if (upcoming.isNotEmpty()) item {
+            SectionLabel("Upcoming")
+            KCard(padding = 0.dp) { upcoming.take(3).forEachIndexed { i, r -> DueLine(r); if (i < minOf(upcoming.size, 3) - 1) Divider(start = 68.dp) } }
         }
         if (totals.isNotEmpty()) item {
             SectionLabel("Top Categories")

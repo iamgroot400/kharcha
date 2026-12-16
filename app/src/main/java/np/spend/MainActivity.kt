@@ -63,12 +63,16 @@ class MainActivity : ComponentActivity() {
 
 
 private val tabs = listOf("Home" to NavIcon.HOME, "Transactions" to NavIcon.LIST, "Analytics" to NavIcon.CHART,
-    "Budgets" to NavIcon.BUDGET, "Settings" to NavIcon.MORE)
+    "Budgets" to NavIcon.BUDGET, "More" to NavIcon.MORE)
 
 @Composable
 private fun App() {
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    BackHandler(tab != 0) { tab = 0 }
+    var more by rememberSaveable { mutableStateOf<String?>(null) } // page opened from the More tab
+    var detail by remember { mutableStateOf<Long?>(null) }
+    BackHandler(tab != 0 || more != null) { if (more != null) more = null else tab = 0 }
+    detail?.let { TxnDetailSheet(it) { detail = null } }
+    CompositionLocalProvider(LocalOpenTxn provides { t: Txn -> detail = t.id }) {
     Column(Modifier.fillMaxSize().background(Grouped)) {
         AnimatedContent(tab, Modifier.weight(1f).statusBarsPadding(), label = "tab", transitionSpec = {
             // A short fade with a small slide toward the tab you picked.
@@ -80,10 +84,56 @@ private fun App() {
                 1 -> TransactionsScreen()
                 2 -> AnalyticsScreen()
                 3 -> BudgetsScreen()
-                else -> Column(Modifier.padding(horizontal = Sp.l)) { SettingsTab() }
+                else -> MoreTab(more) { more = it }
             }
         }
-        BottomBar(tab) { tab = it }
+        BottomBar(tab) { if (it == tab && it == 4) more = null; tab = it }
+    }
+    }
+}
+
+private val MORE_PAGES = listOf(
+    Triple("savings", "🎯", "Savings Goals" to "Save towards things you want"),
+    Triple("wealth", "🏦", "My Wealth" to "Accounts, holdings and net worth"),
+    Triple("calendar", "📅", "Calendar" to "Spending by day and upcoming bills"),
+    Triple("assistant", "✨", "Assistant" to "Ask questions about your money"),
+    Triple("settings", "⚙️", "Settings" to "Budget goals, categories, tracking, backup"),
+)
+
+@Composable
+private fun MoreTab(page: String?, go: (String?) -> Unit) {
+    AnimatedContent(page, label = "more", transitionSpec = {
+        val forward = targetState != null
+        (fadeIn(tween(220)) + slideInHorizontally(tween(260)) { (if (forward) it else -it) / 8 }) togetherWith fadeOut(tween(150))
+    }) { p ->
+        val back = { go(null) }
+        when (p) {
+            "savings" -> SavingsScreen(back)
+            "wealth" -> WealthScreen(back)
+            "calendar" -> CalendarScreen(back)
+            "assistant" -> AssistantScreen(back) { go("settings") }
+            "settings" -> Column(Modifier.padding(horizontal = Sp.l)) { BackRow(back); SettingsTab() }
+            else -> Column(Modifier.fillMaxSize().padding(horizontal = Sp.l)) {
+                ScreenTitle("More")
+                KCard(padding = 0.dp) {
+                    MORE_PAGES.forEachIndexed { i, (key, icon, text) ->
+                        Row(Modifier.fillMaxWidth().tap { go(key) }.padding(horizontal = Sp.l, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(40.dp).clip(TileShape).background(Fill), contentAlignment = Alignment.Center) {
+                                Text(icon, style = MaterialTheme.typography.titleLarge)
+                            }
+                            Spacer(Modifier.width(Sp.m))
+                            Column(Modifier.weight(1f)) {
+                                Text(text.first, style = MaterialTheme.typography.titleMedium, color = Label)
+                                Text(text.second, style = MaterialTheme.typography.bodySmall, color = Secondary)
+                            }
+                            Text("›", style = MaterialTheme.typography.headlineSmall, color = Secondary)
+                        }
+                        if (i < MORE_PAGES.lastIndex) Divider(start = 68.dp)
+                    }
+                }
+            }
+        }
     }
 }
 
